@@ -15,6 +15,8 @@ import { checkActiveTrackForVirtual, findPhysicalVideoDevices } from '../utils/d
 import GazeCapturer from '../components/GazeCapturer'
 import type { GazeData } from '../components/GazeCapturer'
 import ObjectDetector from '../components/ObjectDetector'
+import EnvironmentBanner from '../components/EnvironmentBanner'
+import type { EnvStatus } from '../components/EnvironmentBanner'
 import type { ProhibitedObject } from '../components/ObjectDetector'
 import { startRppgCropStream } from '../utils/rppgCrop'
 import { startFrameTiming } from '../utils/frameTiming'
@@ -139,6 +141,7 @@ export default function CandidateSession() {
   const [livenessFailNotice, setLivenessFailNotice] = useState<string | null>(null)
 
   const [livenessResult, setLivenessResult] = useState<null | { passed: boolean; message: string }>(null)
+  const [envStatus, setEnvStatus] = useState<EnvStatus | null>(null)   // low light / fake background notice
   const livenessResultTimerRef = useRef<any>(null)
 
   // Candidate local media controls
@@ -305,6 +308,10 @@ export default function CandidateSession() {
       if (typeof event.data !== 'string') return
       let msg: any
       try { msg = JSON.parse(event.data) } catch { return }
+      if (msg.type === 'ENV_STATUS') {
+        setEnvStatus({ light: msg.light, background: msg.background, tips: Array.isArray(msg.tips) ? msg.tips : [] })
+        return
+      }
       if (msg.type === 'LIVENESS_CHALLENGE') {
         setLivenessResult(null)
         if (msg.step === 1 && !msg.retry) setLivenessFailNotice(null)
@@ -1046,6 +1053,7 @@ export default function CandidateSession() {
       )}
 
       <div className="h-screen flex flex-col overflow-hidden text-[#141114] font-sans relative">
+      <EnvironmentBanner status={envStatus} />
       {/* Violation Alert Toasts */}
       <div className="fixed top-24 right-6 z-50 flex flex-col gap-2.5 pointer-events-none max-w-sm">
         {violations.map((v) => (
