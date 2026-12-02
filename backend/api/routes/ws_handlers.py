@@ -377,7 +377,11 @@ async def ws_candidate(websocket: WebSocket, session_id: str):
                     telemetry["_multiface_alert_cooldown"] -= 1
 
                 # 2. Candidate Absence Alert
-                if is_absent or face_count == 0:
+                # In a dim/dark room the browser tracker can lose the face while the server (which
+                # brightens frames for detection) still sees it: that is not an absence.
+                _server_sees_face = (telemetry.get("env_light") in ("dim", "dark")
+                                     and time.time() - telemetry.get("env_face_seen_at", 0.0) < 3.0)
+                if (is_absent or face_count == 0) and not _server_sees_face:
                     telemetry["absences_5min"] += 1
                     abs_cooldown = telemetry.get("_absence_alert_cooldown", 0)
                     if abs_cooldown <= 0:

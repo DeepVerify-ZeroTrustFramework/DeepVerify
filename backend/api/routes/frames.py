@@ -14,6 +14,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from db.mongo import get_sessions_collection, get_telemetry_collection, get_alerts_collection, get_behavioral_events_collection
 from db.redis_client import publish_trust_score, publish_alert
 from modules.prnu import PRNUTracker, parse_prnu_packet, PRNU_MAGIC
+from modules import environment_runtime as env_rt   # low-light + fake-background checks (advisory)
 from modules.rppg import RPPGAnalyzer, skin_patch_rgb
 from modules.jitter import JitterAnalyzer
 from modules.behavioral import BehavioralTracker
@@ -276,7 +277,7 @@ async def _process_frame(session_id: str, frame_bytes: bytes, analyzers: dict,
     mesh = analyzers.get('face_mesh')
     if mesh is not None:
         try:
-            analyzers['_last_yaw'] = mesh(frame)
+            analyzers['_last_yaw'] = mesh(env_rt.detection_frame(frame, analyzers))   # brightened copy only in a dim room
             landmarks = mesh.last_landmarks or []
         except Exception as e:
             analyzers['_last_yaw'] = None
@@ -291,6 +292,9 @@ async def _process_frame(session_id: str, frame_bytes: bytes, analyzers: dict,
               f"mesh={'on' if mesh is not None else 'OFF'} crops_live={time.time() - analyzers.get('last_rppg_crop_at', 0.0) < 2.0} "
               f"last_error={analyzers.pop('_fm_err', None)}", flush=True)
         d[0] = d[1] = 0
+
+    # --- Environment: low light + fake background (advisory; guarded, never raises) ---
+    await env_rt.step(session_id, frame, landmarks, analyzers, websocket, _publish_once, _make_alert)
 
     # --- Tell the browser where the face is, so it can send rPPG face crops ---
     if websocket is not None and landmarks and time.time() - analyzers.get('_face_box_sent_at', 0.0) >= 0.5:
@@ -1075,6 +1079,7 @@ async def _run_fusion(session_id: str, analyzers: dict, thresholds: dict):
     except Exception:
         pass
 
+    snr_val = env_rt.adjust_snr(snr_val, analyzers)   # dim/dark room: a bad pulse reading is not fraud
     pulse_mismatch = _face_neck_mismatch(session_id, analyzers)
     try:
         from api.routes.ws_handlers import _get_telemetry
